@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TURKEY RUN — The Great Thanksgiving Escape</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #2b1608;
+    font-family: "Trebuchet MS", Verdana, sans-serif; color: #fff; }
+  #game { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; pointer-events: none; z-index: 5; }
+  .panel { background: rgba(43, 22, 8, 0.82); border: 3px solid #e8a33d; border-radius: 18px;
+    padding: 26px 38px; max-width: 640px; box-shadow: 0 8px 40px rgba(0,0,0,0.6); pointer-events: auto; }
+  h1 { margin: 0; font-size: 52px; line-height: 1.05; color: #ffb63d; letter-spacing: 2px;
+    text-shadow: 3px 3px 0 #7a2e00, 0 0 24px rgba(255, 150, 40, 0.5); }
+  h1 .turkey { font-size: 60px; }
+  h2 { margin: 4px 0 10px; font-size: 20px; color: #ffd98a; font-style: italic; font-weight: normal; }
+  .big { font-size: 44px; margin: 0; color: #ffb63d; text-shadow: 2px 2px 0 #7a2e00; }
+  .sub { font-size: 18px; color: #ffe9c4; margin: 8px 0; }
+  .controls { font-size: 15px; line-height: 1.7; color: #f5d9a8; margin: 12px 0 4px; }
+  .controls b { color: #fff; background: #6b3a12; border: 1px solid #e8a33d; border-radius: 5px; padding: 1px 7px; }
+  .best { font-size: 16px; color: #ffd98a; margin-top: 10px; }
+  .cta { margin-top: 16px; font-size: 20px; color: #fff; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+  button { pointer-events: auto; cursor: pointer; font-family: inherit; font-size: 20px; font-weight: bold;
+    color: #3a1c00; background: linear-gradient(#ffd25e, #f59a1b); border: 3px solid #fff3d0;
+    border-radius: 12px; padding: 12px 30px; margin-top: 14px; box-shadow: 0 4px 0 #7a2e00; }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #7a2e00; }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 4; display: none; }
+  #hud.on { display: block; }
+  .hud-top { position: absolute; top: 10px; left: 12px; right: 12px; display: flex;
+    justify-content: space-between; align-items: flex-start; }
+  .hud-box { background: rgba(30, 15, 4, 0.72); border: 2px solid rgba(232, 163, 61, 0.8);
+    border-radius: 12px; padding: 8px 14px; font-size: 17px; line-height: 1.45; }
+  .hud-box .label { font-size: 11px; letter-spacing: 2px; color: #ffb63d; }
+  .hud-box .val { font-size: 24px; font-weight: bold; color: #fff; }
+  #lives { font-size: 24px; letter-spacing: 2px; color: #ff5b5b; text-shadow: 1px 1px 0 #400; }
+  #farmerbar { width: 220px; height: 12px; background: #3a1408; border: 2px solid #e8a33d; border-radius: 7px; overflow: hidden; }
+  #farmerfill { height: 100%; width: 60%; background: linear-gradient(90deg, #ff3b30, #ffb63d); transition: width 0.2s; }
+  #toast { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); font-size: 26px; font-weight: bold;
+    color: #ffe9a8; text-shadow: 2px 2px 0 #5a2400, 0 0 18px rgba(255, 170, 40, 0.7); white-space: nowrap; }
+  #minimap { position: absolute; right: 12px; bottom: 12px; border: 2px solid rgba(232,163,61,0.9);
+    border-radius: 10px; background: rgba(30, 15, 4, 0.78); }
+  #hint { position: absolute; left: 12px; bottom: 12px; font-size: 13px; color: #ffe9c4;
+    background: rgba(30, 15, 4, 0.6); border-radius: 8px; padding: 6px 10px; }
+  .hidden { display: none !important; }
+  #status { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; overflow: hidden; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div class="hud-top">
+    <div class="hud-box"><span class="label">SCORE</span><br><span class="val" id="score">0</span>
+      &nbsp; <span id="lives">♥♥♥</span><br>
+      <span class="label">DISTANCE</span> <span id="dist">0 m / 1500 m</span><br>
+      <span class="label">STAGE</span> <span id="stage">FARMYARD</span> &nbsp;·&nbsp;
+      <span class="label">SPEED</span> <span id="speed">0 km/h</span></div>
+    <div class="hud-box"><span class="label">FARMER HODGE — DISTANCE</span><br>
+      <div id="farmerbar"><div id="farmerfill"></div></div>
+      <span id="farmernote">He is right behind you!</span></div>
+  </div>
+  <div id="toast"></div>
+  <canvas id="minimap" width="180" height="120"></canvas>
+  <div id="hint">A/D or ←/→ move · SPACE jump · SHIFT dash · mouse steers · P pause · R restart</div>
+</div>
+
+<div id="title" class="overlay">
+  <div class="panel">
+    <h1><span class="turkey">🦃</span> TURKEY RUN</h1>
+    <h2>The Great Thanksgiving Escape</h2>
+    <p class="sub">You are <b>Giblet</b>, the turkey. Tonight you are the main course.<br>
+      Run 1500 m from the farmyard, through the barn and the kitchen,<br>
+      dodge the carving knives, leap the ovens — and do <b>NOT</b> get caught by Farmer Hodge!</p>
+    <p class="controls"><b>A / D</b> or <b>← / →</b> dodge &nbsp;·&nbsp; <b>SPACE</b> jump &nbsp;·&nbsp; <b>SHIFT</b> dash<br>
+      <b>Mouse</b> steers, <b>click</b> jumps &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>R</b> restart<br>
+      🌽 corn +10 · 🌽 golden corn +50 &amp; farmer backs off · 🪶 feather = shield</p>
+    <p class="best" id="bestline">Best score: 0</p>
+    <p class="cta">Press ENTER or click to play — GOBBLE!</p>
+    <button id="playbtn" type="button">▶ PLAY</button>
+  </div>
+</div>
+
+<div id="end" class="overlay hidden">
+  <div class="panel">
+    <p class="big" id="endtitle">ESCAPED!</p>
+    <p class="sub" id="endtext"></p>
+    <p class="best" id="endscore"></p>
+    <p class="cta">Press R or click to run again</p>
+    <button id="againbtn" type="button">↻ RUN AGAIN</button>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="panel">
+    <p class="big">PAUSED</p>
+    <p class="sub">Giblet is catching his breath…<br>Farmer Hodge waits. He always waits.</p>
+    <button id="resumebtn" type="button">▶ RESUME</button>
+  </div>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
