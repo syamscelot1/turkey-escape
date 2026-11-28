@@ -14,6 +14,16 @@ function mat(color) {
 export function buildFarmer() {
   const group = new THREE.Group();
 
+  // The farmer chases toward -Z, so his body must face -Z. The body parts
+  // are built facing +Z (nose, moustache, chest straps at +Z), so they live
+  // in an inner group turned 180° around Y. The lantern, spotlight, target
+  // and light shaft stay on the outer group: their -Z aim (spot target at
+  // z=-12, shaft at z=-6) is already correct in world space and must not
+  // flip with the body.
+  const body = new THREE.Group();
+  body.rotation.y = Math.PI;
+  group.add(body);
+
   // Legs (blue overalls) + boots.
   const legGeo = new THREE.CylinderGeometry(0.13, 0.15, 0.7, 10);
   const legMat = mat(0x2e4a7a);
@@ -21,26 +31,26 @@ export function buildFarmer() {
   legL.position.set(-0.2, 0.45, 0);
   const legR = legL.clone();
   legR.position.x = 0.2;
-  group.add(legL, legR);
+  body.add(legL, legR);
   const bootGeo = new THREE.BoxGeometry(0.24, 0.16, 0.45);
   const bootMat = mat(0x4a2c14);
   const bootL = new THREE.Mesh(bootGeo, bootMat);
   bootL.position.set(-0.2, 0.08, 0.08);
   const bootR = bootL.clone();
   bootR.position.x = 0.2;
-  group.add(bootL, bootR);
+  body.add(bootL, bootR);
 
   // Torso: red checked shirt (two tones of red boxes suggest the check).
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.85, 0.45), mat(0xb03030));
   torso.position.set(0, 1.25, 0);
-  group.add(torso);
+  body.add(torso);
   const strapGeo = new THREE.BoxGeometry(0.14, 0.8, 0.02);
   const strapMat = mat(0x2e4a7a);
   const strapL = new THREE.Mesh(strapGeo, strapMat);
   strapL.position.set(-0.22, 1.28, 0.24);
   const strapR = strapL.clone();
   strapR.position.x = 0.22;
-  group.add(strapL, strapR);
+  body.add(strapL, strapR);
 
   // Arms, pumping while he runs.
   const armGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.65, 8);
@@ -49,26 +59,26 @@ export function buildFarmer() {
   armL.position.set(-0.48, 1.25, 0);
   const armR = armL.clone();
   armR.position.x = 0.48;
-  group.add(armL, armR);
+  body.add(armL, armR);
 
   // Head + nose + moustache.
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), mat(0xe8b98a));
   head.position.set(0, 1.95, 0);
-  group.add(head);
+  body.add(head);
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), mat(0xd99a6a));
   nose.position.set(0, 1.92, 0.28);
-  group.add(nose);
+  body.add(nose);
   const moustache = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.06), mat(0x6b4a2a));
   moustache.position.set(0, 1.83, 0.27);
-  group.add(moustache);
+  body.add(moustache);
 
   // Straw hat: brim disc + dome.
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.5, 0.05, 16), mat(0xe8c95a));
   brim.position.set(0, 2.16, 0);
-  group.add(brim);
+  body.add(brim);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xe8c95a));
   dome.position.set(0, 2.16, 0);
-  group.add(dome);
+  body.add(dome);
 
   // Blob shadow.
   const shadow = new THREE.Mesh(
@@ -77,7 +87,7 @@ export function buildFarmer() {
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.02;
-  group.add(shadow);
+  body.add(shadow);
 
   // The storm lantern, in his right hand: a little cage with a hot core, a
   // real spotlight aimed down the track, and a visible shaft of warm light

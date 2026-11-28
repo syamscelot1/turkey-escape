@@ -96,6 +96,13 @@ export function buildTurkey() {
   shadow.position.y = 0.02;
   group.add(shadow);
 
+  // The turkey runs toward -Z, away from the chase camera (camera sits at
+  // turkeyZ + 8 looking toward turkeyZ - 10). The model is built facing +Z
+  // (beak at z=+0.80, tail at z=-0.62), so turn the whole group around Y —
+  // otherwise it runs backwards, face toward the camera. animateTurkey only
+  // touches rotation.z (lean), which still works on top of this.
+  group.rotation.y = Math.PI;
+
   return { group, body, tail, wingL, wingR, legL, legR, head, shadow };
 }
 
