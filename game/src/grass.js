@@ -67,12 +67,14 @@ varying float vY;
 varying float vFog;
 void main() {
   vec3 col = vColor;
-  // Night ambient floor: blades are never pitch black.
-  col = col * 0.55 + vec3(0.03, 0.04, 0.06);
+  // Night ambient floor, in LINEAR light (the v3 composite does ACES +
+  // sRGB itself — display-space constants here would come out washed pale).
+  col = col * 0.55 + vec3(0.004, 0.005, 0.008);
   // Warm rim-light on the blade tips from the fire: the field catches the
   // barn fire and the lantern, orange at the tips, dark at the roots.
+  // (Linear orange, not display orange, for the same reason.)
   float rim = pow(vY, 2.0) * 0.85 * uFireFlicker;
-  col = mix(col, vec3(0.9, 0.45, 0.15), rim * 0.5);
+  col = mix(col, vec3(0.79, 0.17, 0.02), rim * 0.5);
   // Distance fog toward the night fog colour.
   col = mix(col, uFogColor, vFog * 0.85);
   gl_FragColor = vec4(col, 1.0);

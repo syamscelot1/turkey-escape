@@ -85,3 +85,16 @@ export const RAIN_COUNT = 260;
 // camera, recycled as the turkey runs. 1400 blades = one draw call; cheap
 // even in SwiftShader. See BUILD-NOTES.md for the perf check.
 export const GRASS_COUNT = 1400;
+
+// v3 (Night of Fire +): real shadows, HDR bloom + fake depth of field
+// (post.js). Shadow maps are the one genuinely expensive addition: one
+// 2048 directional map (moonlight) + one 1024 spot map (farmer's lantern).
+// The barn fire lights stay shadowless — a point-light shadow is a 6-face
+// cubemap render per light, and the flicker + glow already sell the fire.
+// See BUILD-NOTES.md "v3" for the measured headless cost.
+export const SHADOW_MAP_SIZE = 2048;
+export const SPOT_SHADOW_MAP_SIZE = 1024;
+export const BLOOM_THRESHOLD = 1.0; // linear HDR: only things brighter than white bloom
+export const BLOOM_STRENGTH = 0.75;
+export const DOF_STRENGTH = 0.6; // max mix toward the blurred image (0..1)
+export const EXPOSURE = 1.15;

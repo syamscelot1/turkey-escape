@@ -88,7 +88,8 @@ export function buildFarmer() {
   lantern.add(cage);
   const core = new THREE.Mesh(
     new THREE.SphereGeometry(0.1, 10, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffc46a }),
+    // v3: HDR core — the lantern is a bloom source, not just a yellow dot.
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc46a).multiplyScalar(2.5) }),
   );
   lantern.add(core);
   const handle = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 6, 12, Math.PI), mat(0x2a2a2a));
@@ -97,6 +98,15 @@ export function buildFarmer() {
   group.add(lantern);
   const spot = new THREE.SpotLight(0xffc46a, 60, 30, 0.42, 0.55, 1.4);
   spot.position.set(0.55, 0.85, 0.15);
+  // v3: the lantern casts the chase's second shadow map — 1024, tight, so
+  // the turkey's shadow stretches ahead of it in the beam. (The barn fire
+  // lights stay shadowless: a point-light shadow is a 6-face cubemap each.)
+  spot.castShadow = true;
+  spot.shadow.mapSize.set(1024, 1024);
+  spot.shadow.camera.near = 0.5;
+  spot.shadow.camera.far = 30;
+  spot.shadow.bias = -0.002;
+  spot.shadow.normalBias = 0.02;
   const spotTarget = new THREE.Object3D();
   spotTarget.position.set(0, 0.4, -12);
   group.add(spotTarget);

@@ -46,7 +46,9 @@ export function createEffects(scene, random) {
   emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
   const emberMat = new THREE.PointsMaterial({
     size: 0.32, map: dot, transparent: true, opacity: 0.95,
-    blending: THREE.AdditiveBlending, depthWrite: false, color: 0xffa030,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+    // v3: HDR embers — they bloom instead of just glowing flat.
+    color: new THREE.Color(0xffa030).multiplyScalar(1.6),
     sizeAttenuation: true,
   });
   const embers = new THREE.Points(emberGeo, emberMat);
@@ -91,7 +93,9 @@ export function createEffects(scene, random) {
   const boltGeo = new THREE.BufferGeometry();
   boltGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9 * 3), 3));
   const boltMat = new THREE.LineBasicMaterial({
-    color: 0xe8f0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+    // v3: HDR bolt — lightning must bloom, not just draw a white line.
+    color: new THREE.Color(0xe8f0ff).multiplyScalar(2.0),
+    transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
   });
   const bolt = new THREE.Line(boltGeo, boltMat);
   bolt.frustumCulled = false;

@@ -18,12 +18,15 @@ import {
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { stageShot } from './shots.js';
+import { createPost } from './post.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped. */
 const MAX_FRAME = 0.25;
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
+const noPost = params.has('nopost'); // debug + perf A/B: plain direct render
+const noShadow = params.has('noshadow'); // debug + low-end fallback: skip shadow maps
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
 const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
 
@@ -31,6 +34,12 @@ const canvas = document.getElementById('game');
 const status = document.getElementById('status');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+// v3: real shadow maps (PCFSoft, 2048 moon + 1024 lantern — see world.js /
+// farmer.js) and NO in-scene tone mapping: the composite pass in post.js
+// does ACES itself, so nothing is tone-mapped twice.
+renderer.shadowMap.enabled = !noShadow;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.NoToneMapping;
 
 const scene = new THREE.Scene();
 const world = createWorld(scene, createRandom(seed));
@@ -38,12 +47,21 @@ const hud = createHud();
 const audio = createAudio();
 const input = createInput(canvas);
 
+// v3 post: HDR bloom + fake depth of field + ACES grade (post.js). The DoF
+// focus is the turkey — one point, updated every frame below.
+const post = createPost(renderer, { enabled: !noPost });
+const focusPoint = new THREE.Vector3();
+function updateFocus() {
+  focusPoint.set(world.state.turkey.x, world.state.turkey.y + 1.0, -world.state.distance);
+}
+
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   renderer.setSize(w, h, false);
   world.camera.aspect = w / h;
   world.camera.updateProjectionMatrix();
+  post.resize();
 }
 window.addEventListener('resize', resize);
 resize();
@@ -73,8 +91,9 @@ function runShot(name) {
   }
   hud.update(world.state);
   let painted = 0;
+  updateFocus();
   function paint() {
-    renderer.render(scene, world.camera);
+    post.render(scene, world.camera, focusPoint);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -193,7 +212,8 @@ function runGame() {
       accumulator = 0;
     }
     if (screen === 'play' || screen === 'title') hud.update(world.state);
-    renderer.render(scene, world.camera);
+    updateFocus();
+    post.render(scene, world.camera, focusPoint);
   }
 
   // Buttons on the overlays.

@@ -11,7 +11,7 @@ import {
   FARMER_PASSIVE_DRIFT, FARMER_SEARCH_EVERY, FARMER_SEARCH_TIME, FARMER_SPRINT_GAIN,
   FARMER_SPRINT_TIME, FARMER_START_GAP, FARMER_TRIP_COST, FIREWALL_ROW_CHANCE,
   GOAL_DISTANCE, GOLD_CORN_PUSHBACK, GOLD_CORN_SCORE, GRAVITY, INVULN_TIME,
-  JUMP_VELOCITY, LANES, LATERAL_SPEED, LIVES, MAX_SPEED, ROW_GAP, SPAWN_AHEAD,
+  JUMP_VELOCITY, LANES, LATERAL_SPEED, LIVES, MAX_SPEED, ROW_GAP, SHADOW_MAP_SIZE, SPAWN_AHEAD,
   STAGE_BARN_AT, STAGE_KITCHEN_AT, TRACK_HALF,
 } from './config.js';
 import { buildTurkey, animateTurkey } from './turkey.js';
@@ -85,9 +85,35 @@ export function createWorld(scene, random) {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0x9ab0ff, 0.75);
   sun.position.set(6, 12, 4);
+  // v3: the moonlight casts the run's one big shadow map — PCFSoft, 2048,
+  // tight frustum around the turkey. It follows the turkey (see
+  // updateVisuals): a static shadow camera only covers the start line.
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 60;
+  sun.shadow.camera.left = -30;
+  sun.shadow.camera.right = 30;
+  sun.shadow.camera.top = 30;
+  sun.shadow.camera.bottom = -30;
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.04;
   scene.add(sun);
+  scene.add(sun.target);
   scene.fog = new THREE.Fog(0x16233f, 26, 120);
   scene.background = new THREE.Color(0x0e1a3a);
+
+  // v3: one rule for real shadows — every LIT (Lambert/Phong) mesh casts +
+  // receives. Unlit Basic meshes (flames, glows, markers, blob shadows,
+  // dawn glow, leaves) are skipped: a flame must never cast a dark blotch.
+  function shadowify(group) {
+    group.traverse((o) => {
+      if (o.isMesh && o.material && (o.material.isMeshLambertMaterial || o.material.isMeshPhongMaterial)) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+  }
 
   // ---- ground + dirt path (they follow the turkey) ---------------------------
   // The ground is Lambert (not Phong — the specular on a 400x600 plane is
@@ -103,13 +129,15 @@ export function createWorld(scene, random) {
   const groundMat = new THREE.MeshLambertMaterial({ color: 0x3d5230, map: groundTex });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 600), groundMat);
   ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
   scene.add(ground);
   const pathTex = makePathTexture(cosmetic);
   pathTex.repeat.set(1, 60); // 10 m tiles along the 600 m path
-  const pathMat = new THREE.MeshPhongMaterial({ color: 0x6a5638, shininess: 55, specular: 0x443322, map: pathTex });
+  const pathMat = new THREE.MeshPhongMaterial({ color: 0x6a5638, shininess: 55, specular: 0x665544, map: pathTex });
   const path = new THREE.Mesh(new THREE.PlaneGeometry(11, 600), pathMat);
   path.rotation.x = -Math.PI / 2;
   path.position.y = 0.01;
+  path.receiveShadow = true;
   scene.add(path);
 
   // ---- side props: maple trees, fences, hay bales, lamps, counters -----------
@@ -152,7 +180,7 @@ export function createWorld(scene, random) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 8), new THREE.MeshLambertMaterial({ color: 0x2a2a2a }));
       pole.position.y = 1.7;
       g.add(pole);
-      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd98a }));
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd98a).multiplyScalar(1.8) }));
       lamp.position.y = 3.5;
       g.add(lamp);
     } else {
@@ -172,6 +200,7 @@ export function createWorld(scene, random) {
     const side = random.chance(0.5) ? -1 : 1;
     g.position.set(side * random.range(7.5, 16), 0, z);
     scene.add(g);
+    shadowify(g);
     propPool.push(g);
   }
 
@@ -194,6 +223,7 @@ export function createWorld(scene, random) {
   const barn = makeBarn();
   barn.position.set(16, 0, -600);
   scene.add(barn);
+  shadowify(barn);
 
   // The barn is ON FIRE: flame cones licking out of the roof and door, a
   // smoke column above it, and the fire light registered with the effects.
@@ -203,7 +233,8 @@ export function createWorld(scene, random) {
   function addFlame(x, y, z, size, color) {
     const f = new THREE.Mesh(
       new THREE.ConeGeometry(0.7 * size, 2.6 * size, 8),
-      new THREE.MeshBasicMaterial({ color }),
+      // v3: flames are HDR (colour > 1) so they cross the bloom threshold.
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.0) }),
     );
     f.position.set(x, y, z);
     f.userData.phase = cosmetic.range(0, Math.PI * 2);
@@ -217,7 +248,7 @@ export function createWorld(scene, random) {
   addFlame(0, 3.2, 4.2, 1.0, 0xff7a1a);
   const barnDoorGlow = new THREE.Mesh(
     new THREE.PlaneGeometry(3.0, 4.0),
-    new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.85 }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff6a1a).multiplyScalar(1.8), transparent: true, opacity: 0.85 }),
   );
   barnDoorGlow.position.set(0, 2, 4.12);
   barn.add(barnDoorGlow);
@@ -245,7 +276,7 @@ export function createWorld(scene, random) {
     for (let i = 0; i < 3; i++) {
       const f = new THREE.Mesh(
         new THREE.ConeGeometry(0.9, 3.2, 8),
-        new THREE.MeshBasicMaterial({ color: i === 1 ? 0xffc93c : 0xff7a1a }),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(i === 1 ? 0xffc93c : 0xff7a1a).multiplyScalar(2.0) }),
       );
       f.position.set((i - 1) * 1.3, barnShaped ? 7.2 : 3.8, 0.4);
       f.userData.phase = cosmetic.range(0, Math.PI * 2);
@@ -264,9 +295,11 @@ export function createWorld(scene, random) {
   const titleBarn = makeBurningProp(true);
   titleBarn.position.set(-15, 0, -16);
   scene.add(titleBarn);
+  shadowify(titleBarn);
   const titleHay = makeBurningProp(false);
   titleHay.position.set(14, 0, -14);
   scene.add(titleHay);
+  shadowify(titleHay);
 
   function makeGate() {
     const g = new THREE.Group();
@@ -289,7 +322,7 @@ export function createWorld(scene, random) {
     for (const dx of [-6, 6]) {
       const f = new THREE.Mesh(
         new THREE.ConeGeometry(0.7, 2.6, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff7a1a }),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a1a).multiplyScalar(2.0) }),
       );
       f.position.set(dx, 10, 0);
       f.userData.phase = ((dx * 1.7 + 0.5) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
@@ -301,6 +334,7 @@ export function createWorld(scene, random) {
   const gate = makeGate();
   gate.position.set(0, 0, -GOAL_DISTANCE);
   scene.add(gate);
+  shadowify(gate);
 
   // Dawn breaking behind the forest gate: a sunrise gradient with a low sun
   // disc, painted once at runtime on a canvas — no image file. Its opacity
@@ -333,6 +367,7 @@ export function createWorld(scene, random) {
     new THREE.MeshBasicMaterial({
       map: makeDawnTexture(), transparent: true, opacity: 0.1,
       blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      color: new THREE.Color(1.5, 1.3, 1.1), // v3: the sunrise blooms a little
     }),
   );
   dawnGlow.position.set(0, 16, -GOAL_DISTANCE - 6);
@@ -355,8 +390,10 @@ export function createWorld(scene, random) {
   // ---- the actors ------------------------------------------------------------
   const turkey = buildTurkey();
   scene.add(turkey.group);
+  shadowify(turkey.group);
   const farmer = buildFarmer();
   scene.add(farmer.group);
+  shadowify(farmer.group);
 
   // ---- very-high effects: embers, smoke, rain, lightning, fire lights -------
   const effects = createEffects(scene, cosmetic);
@@ -817,6 +854,7 @@ export function createWorld(scene, random) {
         const side = random.chance(0.5) ? -1 : 1;
         next.position.set(side * random.range(7.5, 16), 0, z);
         scene.add(next);
+        shadowify(next);
         propPool[i] = next;
       }
     }
@@ -862,7 +900,7 @@ export function createWorld(scene, random) {
     // still Phong, takes the shininess; the ground's wet look comes from its
     // texture's dark mud patches + the fire light.)
     const wet = state.stage === 'farmyard' ? 1 : state.stage === 'barn' ? 0.45 : 0.15;
-    pathMat.shininess = 8 + wet * 47;
+    pathMat.shininess = 8 + wet * 70; // v3: wetter shine on the dirt track
     // The barn flames lick, and the dawn glow behind the forest gate grows as
     // the turkey closes in — the finish line is the sunrise.
     for (const f of barnFlames) {
@@ -883,6 +921,11 @@ export function createWorld(scene, random) {
     const wrap1 = (v) => ((v % 1) + 1) % 1;
     groundTex.offset.y = wrap1((turkeyZ - 550) / (600 / 45));
     pathTex.offset.y = wrap1((turkeyZ - 550) / (600 / 60));
+
+    // v3: the moonlight's shadow camera follows the turkey, or the shadows
+    // would stay at the start line while the run moves on.
+    sun.position.set(tk.x + 6, 14, turkeyZ + 8);
+    sun.target.position.set(tk.x, 0, turkeyZ - 10);
 
     // Chase camera: close behind and above, swaying with the run, shaking on a
     // trip. Close enough that the turkey fills the frame — and the farmer, when

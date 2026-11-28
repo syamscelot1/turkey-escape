@@ -109,7 +109,8 @@ function buildOven() {
   // Glowing door: the mouth of the beast.
   const door = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 1.1, 0.06),
-    new THREE.MeshBasicMaterial({ color: 0xff7a1a }),
+    // v3: HDR door — the oven mouth is a bloom source.
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a1a).multiplyScalar(2.2) }),
   );
   door.position.set(0, 1.0, 0.58);
   g.add(door);
@@ -184,8 +185,8 @@ function buildFirewall() {
   const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 1.0), mat(0x1c1210));
   base.position.y = 0.25;
   g.add(base);
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
-  const flameMat2 = new THREE.MeshBasicMaterial({ color: 0xffc93c });
+  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a1a).multiplyScalar(2.2) });
+  const flameMat2 = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc93c).multiplyScalar(2.2) });
   const flames = [];
   for (let i = 0; i < 3; i++) {
     const f = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.4, 8), i === 1 ? flameMat2 : flameMat);
@@ -210,7 +211,7 @@ function buildEmberLow() {
   for (let i = 0; i < 5; i++) {
     const f = new THREE.Mesh(
       new THREE.ConeGeometry(0.28, 0.9, 7),
-      new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffc93c : 0xff7a1a }),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(i % 2 ? 0xffc93c : 0xff7a1a).multiplyScalar(2.0) }),
     );
     f.position.set((i - 2) * 0.42, 0.45, 0);
     g.add(f);
@@ -232,7 +233,7 @@ function buildDebris() {
   g.add(chunk);
   const crack = new THREE.Mesh(
     new THREE.BoxGeometry(0.72, 0.18, 0.52),
-    new THREE.MeshBasicMaterial({ color: 0xff6a1a }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff6a1a).multiplyScalar(1.8) }),
   );
   crack.position.y = 5.5;
   g.add(crack);
@@ -250,7 +251,9 @@ function buildCorn(golden) {
   const g = new THREE.Group();
   const cob = new THREE.Mesh(
     new THREE.CylinderGeometry(0.16, 0.16, 0.7, 10),
-    new THREE.MeshLambertMaterial({ color: golden ? 0xffd700 : 0xffc93c, emissive: golden ? 0x664400 : 0x000000 }),
+    // v3: golden corn glows hard (HDR emissive) — it must bloom and read as
+    // the prize it is; plain corn stays unlit.
+    new THREE.MeshLambertMaterial({ color: golden ? 0xffd700 : 0xffc93c, emissive: golden ? new THREE.Color(0xffcc33).multiplyScalar(1.6) : 0x000000 }),
   );
   cob.rotation.z = Math.PI / 2;
   cob.position.y = 0.9;
@@ -295,6 +298,15 @@ export function buildHazard(kind, x, z, random) {
   else built = { group: buildCrate() };
   const group = built.group;
   group.position.set(x, 0, z);
+  // v3: hazards cast + receive real shadows (lit meshes only — flames,
+  // glows and markers are Basic and never cast, by the same rule as the
+  // world). The rule lives here so every spawned entity gets it for free.
+  group.traverse((o) => {
+    if (o.isMesh && o.material && (o.material.isMeshLambertMaterial || o.material.isMeshPhongMaterial)) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
   const entity = { kind, x, z, group, phase: random ? random.range(0, Math.PI * 2) : 0, state: 'idle', timer: 0, ...built };
   if (kind === KIND_PENDULUM) entity.swingSpeed = 1.6 + (random ? random.range(-0.3, 0.3) : 0);
   return entity;
@@ -344,8 +356,10 @@ export function animateHazard(entity, t, dt, turkeyZ, turkeyX) {
     g.position.y = Math.sin(t * 3 + entity.phase) * 0.12;
     g.rotation.y = t * 1.5 + entity.phase;
   } else if (entity.kind === KIND_OVEN) {
-    // The glow breathes like a furnace.
+    // The glow breathes like a furnace. Deeper orange than v2's flat 0.5
+    // lightness: under the v3 ACES grade a 0.5-light orange clips to flat
+    // yellow, while 0.42 stays fire-orange.
     entity.glow.material.opacity = 0.16 + Math.sin(t * 4 + entity.phase) * 0.08;
-    entity.door.material.color.setHSL(0.06, 1, 0.5 + Math.sin(t * 4 + entity.phase) * 0.08);
+    entity.door.material.color.setHSL(0.05, 1, 0.42 + Math.sin(t * 4 + entity.phase) * 0.06);
   }
 }
