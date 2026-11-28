@@ -2,20 +2,27 @@
 // camera. The turkey runs toward -Z; its z is -distance, the camera chases behind
 // it, and the farmer runs gap metres behind the turkey. Everything is stepped in
 // fixed 1/60 s steps by main.js (or by shots.js for the staged screenshots).
+// v2 (Night of Fire): the whole run is one Thanksgiving night — storm in the
+// farmyard, the barn on fire, the kitchen at night, and dawn as the deadline.
 import * as THREE from 'three';
 import {
   BASE_SPEED, CORN_PUSHBACK, CORN_SCORE, DASH_BOOST, DASH_COOLDOWN, DASH_TIME,
-  DESPAWN_BEHIND, FARMER_HIT_COST, FARMER_MAX_GAP, FARMER_PASSIVE_DRIFT,
-  FARMER_SEARCH_EVERY, FARMER_SEARCH_TIME, FARMER_SPRINT_TIME, FARMER_START_GAP,
-  FARMER_TRIP_COST, GOAL_DISTANCE, GOLD_CORN_PUSHBACK, GOLD_CORN_SCORE, GRAVITY,
-  INVULN_TIME, JUMP_VELOCITY, LANES, LATERAL_SPEED, LIVES, MAX_SPEED, ROW_GAP,
-  SPAWN_AHEAD, STAGE_BARN_AT, STAGE_KITCHEN_AT, TRACK_HALF,
+  DAWN_SECONDS, DEBRIS_ROW_CHANCE, DESPAWN_BEHIND, FARMER_HIT_COST, FARMER_MAX_GAP,
+  FARMER_PASSIVE_DRIFT, FARMER_SEARCH_EVERY, FARMER_SEARCH_TIME, FARMER_SPRINT_GAIN,
+  FARMER_SPRINT_TIME, FARMER_START_GAP, FARMER_TRIP_COST, FIREWALL_ROW_CHANCE,
+  GOAL_DISTANCE, GOLD_CORN_PUSHBACK, GOLD_CORN_SCORE, GRAVITY, INVULN_TIME,
+  JUMP_VELOCITY, LANES, LATERAL_SPEED, LIVES, MAX_SPEED, ROW_GAP, SPAWN_AHEAD,
+  STAGE_BARN_AT, STAGE_KITCHEN_AT, TRACK_HALF,
 } from './config.js';
 import { buildTurkey, animateTurkey } from './turkey.js';
 import { buildFarmer, animateFarmer } from './farmer.js';
+import { createEffects } from './effects.js';
+import { createGrass, makeGroundTexture, makePathTexture } from './grass.js';
+import { createRandom } from './random.js';
 import {
-  KIND_CORN, KIND_CRATE, KIND_FALLING, KIND_FEATHER, KIND_FENCE, KIND_GOLD_CORN,
-  KIND_HAY, KIND_OVEN, KIND_PENDULUM, KIND_PUMPKIN, HITBOX, animateHazard, buildHazard,
+  KIND_CORN, KIND_CRATE, KIND_DEBRIS, KIND_EMBERLOW, KIND_FALLING, KIND_FEATHER,
+  KIND_FENCE, KIND_FIREWALL, KIND_GOLD_CORN, KIND_HAY, KIND_OVEN, KIND_PENDULUM,
+  KIND_PUMPKIN, HITBOX, animateHazard, buildHazard,
 } from './hazards.js';
 
 export const EVENT_NONE = 0;
@@ -27,6 +34,8 @@ export const EVENT_SHIELD = 16;
 export const EVENT_SPOTTED = 32;
 export const EVENT_CAUGHT = 64;
 export const EVENT_ESCAPED = 128;
+export const EVENT_DAWN = 256; // dawn broke before the gate: caught by the clock
+export const EVENT_LIGHTNING = 512; // a lightning strike just flashed: thunder
 
 export function stageFor(distance) {
   if (distance < STAGE_BARN_AT) return 'farmyard';
@@ -37,20 +46,22 @@ export function stageFor(distance) {
 export const STAGE_NAMES = { farmyard: 'FARMYARD', barn: 'THE BARN', kitchen: 'THE KITCHEN' };
 
 // Sky / fog / ground colours per stage, blended as the turkey crosses between them.
+// Night of Fire: a storm-blue night in the farmyard, fire-lit plum in the barn,
+// near-black in the kitchen — warm fire orange against cold blue night, everywhere.
 const SKY = {
-  farmyard: new THREE.Color(0xffd9a0),
-  barn: new THREE.Color(0xe07a3a),
-  kitchen: new THREE.Color(0x141c33),
+  farmyard: new THREE.Color(0x0e1a3a),
+  barn: new THREE.Color(0x1c0f26),
+  kitchen: new THREE.Color(0x0a0d1a),
 };
 const FOGC = {
-  farmyard: new THREE.Color(0xf2c98a),
-  barn: new THREE.Color(0xc97a4a),
-  kitchen: new THREE.Color(0x1c2233),
+  farmyard: new THREE.Color(0x16233f),
+  barn: new THREE.Color(0x2a1608),
+  kitchen: new THREE.Color(0x14101c),
 };
 const GROUND = {
-  farmyard: new THREE.Color(0x7a9a4a),
-  barn: new THREE.Color(0x8a7a3a),
-  kitchen: new THREE.Color(0x6a4a2a),
+  farmyard: new THREE.Color(0x3d5230),
+  barn: new THREE.Color(0x54402a),
+  kitchen: new THREE.Color(0x3a2c1e),
 };
 
 function blendColor(out, a, b, t) {
@@ -59,21 +70,43 @@ function blendColor(out, a, b, t) {
 }
 
 export function createWorld(scene, random) {
+  // TWO random streams. `random` is the GAMEPLAY stream: side props, then
+  // obstacle spawning — the same draws v1 made, in the same order, so a seed
+  // still deals the same farm. `cosmetic` is a FIXED-seed stream for everything
+  // visual (fire phases, embers, grass, ground textures): cosmetics must
+  // never consume the gameplay stream, or a two-draw change silently re-deals
+  // the whole farm and turns 5/5 autopilot escapes into 1/5 (that happened
+  // with the gate flames on 2026-11-28 — see BUILD-NOTES.md).
+  const cosmetic = createRandom(0xC0FFEE);
   // ---- lights ---------------------------------------------------------------
-  const hemi = new THREE.HemisphereLight(0xffe0b0, 0x5a3a1a, 0.9);
+  // Night of Fire: cold dim moonlight from above, warm fire from the barn and
+  // the farmer's lantern. The lightning flash (effects) lifts these briefly.
+  const hemi = new THREE.HemisphereLight(0x8aa0d8, 0x2a1a0a, 0.55);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffd9a0, 1.4);
+  const sun = new THREE.DirectionalLight(0x9ab0ff, 0.75);
   sun.position.set(6, 12, 4);
   scene.add(sun);
-  scene.fog = new THREE.Fog(0xf2c98a, 30, 130);
-  scene.background = new THREE.Color(0xffd9a0);
+  scene.fog = new THREE.Fog(0x16233f, 26, 120);
+  scene.background = new THREE.Color(0x0e1a3a);
 
   // ---- ground + dirt path (they follow the turkey) ---------------------------
-  const groundMat = new THREE.MeshLambertMaterial({ color: 0x7a9a4a });
+  // The ground is Lambert (not Phong — the specular on a 400x600 plane is
+  // wasted in software rendering) with a procedural canvas texture: soil
+  // patches, dry leaves, wet mud — so the ground is terrain, not a flat
+  // colour. The dirt path keeps its muddy-rut texture + Phong wet shine
+  // (narrow enough to be cheap). The textures are world-locked in
+  // updateVisuals: the planes follow the turkey, so the UV offset
+  // compensates, or the ground would slide along with the camera like a
+  // treadmill.
+  const groundTex = makeGroundTexture(cosmetic);
+  groundTex.repeat.set(30, 45); // 13.3 m tiles on the 400×600 plane
+  const groundMat = new THREE.MeshLambertMaterial({ color: 0x3d5230, map: groundTex });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 600), groundMat);
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
-  const pathMat = new THREE.MeshLambertMaterial({ color: 0xb98a4a });
+  const pathTex = makePathTexture(cosmetic);
+  pathTex.repeat.set(1, 60); // 10 m tiles along the 600 m path
+  const pathMat = new THREE.MeshPhongMaterial({ color: 0x6a5638, shininess: 55, specular: 0x443322, map: pathTex });
   const path = new THREE.Mesh(new THREE.PlaneGeometry(11, 600), pathMat);
   path.rotation.x = -Math.PI / 2;
   path.position.y = 0.01;
@@ -162,6 +195,79 @@ export function createWorld(scene, random) {
   barn.position.set(16, 0, -600);
   scene.add(barn);
 
+  // The barn is ON FIRE: flame cones licking out of the roof and door, a
+  // smoke column above it, and the fire light registered with the effects.
+  // The flames flicker in updateVisuals; the barn is the run's beacon — the
+  // turkey runs TOWARD the fire for the whole middle of the game.
+  const barnFlames = [];
+  function addFlame(x, y, z, size, color) {
+    const f = new THREE.Mesh(
+      new THREE.ConeGeometry(0.7 * size, 2.6 * size, 8),
+      new THREE.MeshBasicMaterial({ color }),
+    );
+    f.position.set(x, y, z);
+    f.userData.phase = cosmetic.range(0, Math.PI * 2);
+    barn.add(f);
+    barnFlames.push(f);
+    return f;
+  }
+  addFlame(0, 8.6, 0, 1.6, 0xff7a1a);
+  addFlame(-2.4, 8.0, 0.5, 1.1, 0xffc93c);
+  addFlame(2.4, 8.0, -0.5, 1.2, 0xff5a00);
+  addFlame(0, 3.2, 4.2, 1.0, 0xff7a1a);
+  const barnDoorGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.0, 4.0),
+    new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.85 }),
+  );
+  barnDoorGlow.position.set(0, 2, 4.12);
+  barn.add(barnDoorGlow);
+
+  // Title-scene fire, beside the track at the start line: a second barn
+  // burning on the left and a haystack burning on the right, so the cover
+  // frame is fire on both sides of the turkey. They are scenery, never on
+  // the track, and the turkey runs past them in the first seconds.
+  function makeBurningProp(barnShaped) {
+    const g = new THREE.Group();
+    if (barnShaped) {
+      const walls = new THREE.Mesh(new THREE.BoxGeometry(7, 4.5, 6), new THREE.MeshLambertMaterial({ color: 0x7a2010 }));
+      walls.position.y = 2.25;
+      g.add(walls);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(5.4, 2.6, 4), new THREE.MeshLambertMaterial({ color: 0x3a1a10 }));
+      roof.position.y = 5.6;
+      roof.rotation.y = Math.PI / 4;
+      roof.scale.set(1, 1, 0.8);
+      g.add(roof);
+    } else {
+      const hay = new THREE.Mesh(new THREE.ConeGeometry(2.2, 3.2, 10), new THREE.MeshLambertMaterial({ color: 0xa8822a }));
+      hay.position.y = 1.6;
+      g.add(hay);
+    }
+    for (let i = 0; i < 3; i++) {
+      const f = new THREE.Mesh(
+        new THREE.ConeGeometry(0.9, 3.2, 8),
+        new THREE.MeshBasicMaterial({ color: i === 1 ? 0xffc93c : 0xff7a1a }),
+      );
+      f.position.set((i - 1) * 1.3, barnShaped ? 7.2 : 3.8, 0.4);
+      f.userData.phase = cosmetic.range(0, Math.PI * 2);
+      g.add(f);
+      barnFlames.push(f);
+    }
+    // A warm glow cone behind the flames, so the fire reads even in a still.
+    const glow = new THREE.Mesh(
+      new THREE.ConeGeometry(2.6, 5, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xff5a00, transparent: true, opacity: 0.16, side: THREE.DoubleSide }),
+    );
+    glow.position.set(0, barnShaped ? 7.0 : 3.6, -0.6);
+    g.add(glow);
+    return g;
+  }
+  const titleBarn = makeBurningProp(true);
+  titleBarn.position.set(-15, 0, -16);
+  scene.add(titleBarn);
+  const titleHay = makeBurningProp(false);
+  titleHay.position.set(14, 0, -14);
+  scene.add(titleHay);
+
   function makeGate() {
     const g = new THREE.Group();
     const wood = new THREE.MeshLambertMaterial({ color: 0x4a6a2a });
@@ -173,15 +279,70 @@ export function createWorld(scene, random) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(14, 1, 1), new THREE.MeshLambertMaterial({ color: 0x6a8a3a }));
     beam.position.y = 9;
     g.add(beam);
+    // The gate burns: flame cones on both posts, so the finish line is fire
+    // and the ESCAPED frame has embers at the gate, not just a brown sky.
+    // They flicker with the rest of the fire (barnFlames, in updateVisuals).
+    // NOTE: the flicker phase comes from a hash of the position, NOT from
+    // the shared seeded `random` — two extra draws here once shifted the
+    // whole spawn stream and turned 5/5 autopilot escapes into 1/5.
+    // Cosmetics must never consume the spawn stream.
+    for (const dx of [-6, 6]) {
+      const f = new THREE.Mesh(
+        new THREE.ConeGeometry(0.7, 2.6, 8),
+        new THREE.MeshBasicMaterial({ color: 0xff7a1a }),
+      );
+      f.position.set(dx, 10, 0);
+      f.userData.phase = ((dx * 1.7 + 0.5) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      g.add(f);
+      barnFlames.push(f);
+    }
     return g;
   }
   const gate = makeGate();
   gate.position.set(0, 0, -GOAL_DISTANCE);
   scene.add(gate);
 
-  // ---- falling leaves --------------------------------------------------------
-  const leafGeo = new THREE.PlaneGeometry(0.3, 0.4);
-  const leafMat = new THREE.MeshBasicMaterial({ color: 0xe86a10, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+  // Dawn breaking behind the forest gate: a sunrise gradient with a low sun
+  // disc, painted once at runtime on a canvas — no image file. Its opacity
+  // ramps with distance in updateVisuals, so the finish line is literally
+  // the sunrise. The gradient's top is night blue, so it blends into the
+  // night sky instead of reading as a flat brown wall.
+  function makeDawnTexture() {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#141c33');
+    grad.addColorStop(0.45, '#7a3a1a');
+    grad.addColorStop(0.7, '#ff7a2a');
+    grad.addColorStop(0.85, '#ffd25e');
+    grad.addColorStop(1, '#ff9a50');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 512, 256);
+    const sun = g.createRadialGradient(256, 195, 0, 256, 195, 60);
+    sun.addColorStop(0, 'rgba(255, 240, 200, 1)');
+    sun.addColorStop(0.4, 'rgba(255, 200, 100, 0.9)');
+    sun.addColorStop(1, 'rgba(255, 150, 50, 0)');
+    g.fillStyle = sun;
+    g.fillRect(0, 0, 512, 256);
+    return new THREE.CanvasTexture(c);
+  }
+  const dawnGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(110, 55),
+    new THREE.MeshBasicMaterial({
+      map: makeDawnTexture(), transparent: true, opacity: 0.1,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }),
+  );
+  dawnGlow.position.set(0, 16, -GOAL_DISTANCE - 6);
+  scene.add(dawnGlow);
+
+  // ---- falling ash ----------------------------------------------------------
+  // The barn is burning: what falls from the sky is grey ash, not autumn
+  // leaves. Small dark flakes, drifting down and sideways in the storm.
+  const leafGeo = new THREE.PlaneGeometry(0.22, 0.3);
+  const leafMat = new THREE.MeshBasicMaterial({ color: 0x4a4a52, side: THREE.DoubleSide, transparent: true, opacity: 0.7 });
   const leaves = [];
   for (let i = 0; i < 70; i++) {
     const leaf = new THREE.Mesh(leafGeo, leafMat);
@@ -196,6 +357,13 @@ export function createWorld(scene, random) {
   scene.add(turkey.group);
   const farmer = buildFarmer();
   scene.add(farmer.group);
+
+  // ---- very-high effects: embers, smoke, rain, lightning, fire lights -------
+  const effects = createEffects(scene, cosmetic);
+  effects.setBarnFire(16, -600);
+
+  // ---- realistic grass: instanced blades beside the track --------------------
+  const grass = createGrass(scene, cosmetic);
 
   // ---- state -----------------------------------------------------------------
   const state = {
@@ -215,6 +383,10 @@ export function createWorld(scene, random) {
     tripTimer: 0,
     invuln: 0,
     over: null, // 'caught' | 'escaped' | null
+    overReason: null, // 'caught' | 'dawn' | 'escaped' | null
+    dawnLeft: DAWN_SECONDS, // seconds until 06:00 — dawn is the deadline
+    dawnWarned: false,
+    titleStrikeAt: 0, // attract-mode lightning cue for the cover shot
     stage: 'farmyard',
     message: '',
     messageTimer: 0,
@@ -223,7 +395,8 @@ export function createWorld(scene, random) {
     entities: [],
     spawnCursor: -24,
     gobbles: 0,
-    hits: { oven: 0, pendulum: 0, falling: 0, trip: 0 },
+    hits: { oven: 0, pendulum: 0, falling: 0, trip: 0, firewall: 0, debris: 0 },
+  hitLog: [], // every life-hit: { dist, kind, x, y, gap } — for diagnosing runs
   };
 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
@@ -260,6 +433,40 @@ export function createWorld(scene, random) {
       }
     } else {
       // Farmyard / barn rows: hay, fences, pumpkins, crates.
+      if (stage === 'barn') {
+        const fireRoll = random.next();
+        if (fireRoll < FIREWALL_ROW_CHANCE) {
+          // Fire-wall row: a wall of flame in the two blocked lanes, a low
+          // ember strip in the free lane — jump the strip, dodge the wall.
+          // The free lane is always the one the autopilot already wants.
+          for (const lane of blocked) {
+            const fw = buildHazard(KIND_FIREWALL, lane, z, random);
+            state.entities.push(fw);
+            scene.add(fw.group);
+          }
+          const low = buildHazard(KIND_EMBERLOW, freeLane, z, random);
+          state.entities.push(low);
+          scene.add(low.group);
+          return gap;
+        }
+        if (fireRoll < FIREWALL_ROW_CHANCE + DEBRIS_ROW_CHANCE) {
+          // Debris row: a burning chunk drops in one lane (telegraphed like
+          // the falling knife), a normal obstacle in the other blocked lane.
+          const debris = buildHazard(KIND_DEBRIS, blocked[0], z, random);
+          state.entities.push(debris);
+          scene.add(debris.group);
+          const kind = random.pick([KIND_CRATE, KIND_FENCE, KIND_HAY, KIND_PUMPKIN]);
+          const e = buildHazard(kind, blocked[1], z, random);
+          state.entities.push(e);
+          scene.add(e.group);
+          if (random.chance(0.5)) {
+            const corn = buildHazard(KIND_CORN, freeLane, z - 4, random);
+            state.entities.push(corn);
+            scene.add(corn.group);
+          }
+          return gap;
+        }
+      }
       const kinds = stage === 'farmyard'
         ? [KIND_HAY, KIND_FENCE, KIND_PUMPKIN]
         : [KIND_CRATE, KIND_FENCE, KIND_HAY, KIND_PUMPKIN];
@@ -305,6 +512,7 @@ export function createWorld(scene, random) {
     setMessage(text);
     if (state.lives <= 0) {
       state.over = 'caught';
+      state.overReason = 'caught';
       return event | EVENT_CAUGHT;
     }
     return event;
@@ -328,6 +536,12 @@ export function createWorld(scene, random) {
     state.tripTimer = 0;
     state.invuln = 0;
     state.over = null;
+    state.overReason = null;
+    state.dawnLeft = DAWN_SECONDS;
+    state.dawnWarned = false;
+    state.hits = { oven: 0, pendulum: 0, falling: 0, trip: 0, firewall: 0, debris: 0 };
+    state.hitLog = [];
+    state.titleStrikeAt = 0;
     state.stage = 'farmyard';
     state.message = '';
     state.messageTimer = 0;
@@ -363,6 +577,23 @@ export function createWorld(scene, random) {
     state.time += dt;
     const t = state.time;
     const tk = state.turkey;
+
+    // --- dawn: the deadline --------------------------------------------------
+    // The clock runs out at 06:00. A good run takes ~140 s of the 200 s budget,
+    // so dawn only bites after repeated stumbles — but the HUD counts it down
+    // the whole run, and the last 30 s warn loudly.
+    state.dawnLeft -= dt;
+    if (state.dawnLeft <= 0) {
+      state.dawnLeft = 0;
+      state.over = 'caught';
+      state.overReason = 'dawn';
+      setMessage('🌅 DAWN BROKE — the table is set…', 3);
+      return EVENT_CAUGHT | EVENT_DAWN;
+    }
+    if (state.dawnLeft < 30 && !state.dawnWarned) {
+      state.dawnWarned = true;
+      setMessage('🌅 DAWN IN 30 SECONDS — RUN!', 3);
+    }
 
     // --- turkey movement -----------------------------------------------------
     tk.x += controls.lateral * LATERAL_SPEED * dt;
@@ -419,7 +650,7 @@ export function createWorld(scene, random) {
       }
     } else if (state.farmerMode === 'sprint') {
       state.farmerTimer -= dt;
-      state.farmerGap = Math.max(0, state.farmerGap - 1.8 * dt);
+      state.farmerGap = Math.max(0, state.farmerGap - FARMER_SPRINT_GAIN * dt);
       if (state.farmerTimer <= 0) {
         state.farmerMode = 'chase';
         state.searchIn = FARMER_SEARCH_EVERY;
@@ -430,6 +661,7 @@ export function createWorld(scene, random) {
     }
     if (state.farmerGap <= 0) {
       state.over = 'caught';
+      state.overReason = 'caught';
       setMessage('CAUGHT!', 3);
       return EVENT_CAUGHT;
     }
@@ -484,13 +716,21 @@ export function createWorld(scene, random) {
         const bladeZ = e.z + Math.sin(t * e.swingSpeed + e.phase) * 2.2;
         if (Math.abs(bladeZ - turkeyZ) > 1.0 || dx > 0.7 || tk.y > 1.3) continue;
         state.hits.pendulum += 1;
+        state.hitLog.push({ dist: Math.floor(state.distance), kind: 'pendulum', x: +tk.x.toFixed(1), y: +tk.y.toFixed(2), gap: +state.farmerGap.toFixed(1) });
         events |= hitTurkey(FARMER_HIT_COST, EVENT_HIT, '🔪 The carving knife! GOBBLE!');
         if (state.over) return events | EVENT_CAUGHT;
-      } else if (e.kind === KIND_FALLING) {
+      } else if (e.kind === KIND_FALLING || e.kind === KIND_DEBRIS) {
+        // The falling knife — and the burning chunk — share one fair rule: the
+        // drop only hurts while it is falling in your lane, and the stuck piece
+        // is a low trip hazard you can jump.
         if (e.state === 'dropping') {
           if (e.blade.position.y > 1.0 || tk.y > 1.0) continue;
-          state.hits.falling += 1;
-          events |= hitTurkey(FARMER_HIT_COST, EVENT_HIT, '🔪 A knife fell from the sky!');
+          state.hits[e.kind === KIND_DEBRIS ? 'debris' : 'falling'] += 1;
+          state.hitLog.push({ dist: Math.floor(state.distance), kind: e.kind === KIND_DEBRIS ? 'debris' : 'falling', x: +tk.x.toFixed(1), y: +tk.y.toFixed(2), gap: +state.farmerGap.toFixed(1) });
+          events |= hitTurkey(
+            FARMER_HIT_COST, EVENT_HIT,
+            e.kind === KIND_DEBRIS ? '🔥 Burning debris! GOBBLE!' : '🔪 A knife fell from the sky!',
+          );
         } else if (e.state === 'stuck') {
           // The stuck blade is a low obstacle: jump it, or stumble over it.
           if (Math.abs(dz) > 1.0 || dx > 0.7 || tk.y >= 0.5) continue;
@@ -499,20 +739,25 @@ export function createWorld(scene, random) {
             state.farmerGap = Math.max(0, state.farmerGap - FARMER_TRIP_COST);
             state.tripTimer = 0.6;
             state.invuln = 0.9;
-            setMessage('💥 Tripped over a fallen knife!');
+            setMessage(e.kind === KIND_DEBRIS ? '💥 Tripped over burning debris!' : '💥 Tripped over a fallen knife!');
             events |= EVENT_TRIP;
           }
         } else continue;
         if (state.over) return events | EVENT_CAUGHT;
-      } else if (e.kind === KIND_OVEN) {
-        // Ovens are 2.2 m tall: no jump clears them — dodge the lane, not the oven.
-        state.hits.oven += 1;
-        events |= hitTurkey(FARMER_HIT_COST, EVENT_HIT, '🔥 HOT! The oven burned you!');
+      } else if (e.kind === KIND_OVEN || e.kind === KIND_FIREWALL) {
+        // Ovens and fire walls are both tall, glowing, and unjumpable: dodge
+        // the lane, not the fire. A hit costs a life and the fire is spent.
+        state.hits[e.kind === KIND_FIREWALL ? 'firewall' : 'oven'] += 1;
+        state.hitLog.push({ dist: Math.floor(state.distance), kind: e.kind === KIND_FIREWALL ? 'firewall' : 'oven', x: +tk.x.toFixed(1), y: +tk.y.toFixed(2), gap: +state.farmerGap.toFixed(1) });
+        events |= hitTurkey(
+          FARMER_HIT_COST, EVENT_HIT,
+          e.kind === KIND_FIREWALL ? '🔥 THE FIRE WALL! GOBBLE!' : '🔥 HOT! The oven burned you!',
+        );
         if (state.over) return events | EVENT_CAUGHT;
         scene.remove(e.group);
         state.entities.splice(i, 1);
       } else {
-        // Hay, fence, pumpkin, crate: jumpable, otherwise a stumble.
+        // Hay, fence, pumpkin, crate, low ember strip: jumpable, otherwise a stumble.
         if (tk.y >= box.height - 0.15) continue;
         if (state.invuln <= 0) {
           state.hits.trip += 1;
@@ -530,11 +775,13 @@ export function createWorld(scene, random) {
     // --- goal ------------------------------------------------------------------
     if (state.distance >= GOAL_DISTANCE) {
       state.over = 'escaped';
+      state.overReason = 'escaped';
       return events | EVENT_ESCAPED;
     }
 
     // --- visuals ---------------------------------------------------------------
     updateVisuals(dt);
+    if (effects.takeStruck()) events |= EVENT_LIGHTNING;
     return events;
   }
 
@@ -603,10 +850,39 @@ export function createWorld(scene, random) {
     blendColor(scene.background, SKY[from], SKY[to], mix);
     blendColor(scene.fog.color, FOGC[from], FOGC[to], mix);
     blendColor(groundMat.color, GROUND[from], GROUND[to], mix);
-    const night = to === 'kitchen' ? mix : from === 'kitchen' ? 1 - mix : 0;
-    hemi.intensity = 0.9 - night * 0.45;
-    sun.intensity = 1.4 - night * 0.8;
-    sun.color.setHex(night > 0.5 ? 0x9ab0ff : 0xffd9a0);
+    // Night of Fire: cold dim moonlight, warm firelight, and the lightning
+    // flash lifting everything for a split second when it strikes.
+    const flash = effects.flashLevel();
+    hemi.intensity = 0.55 + flash * 1.5;
+    sun.intensity = 0.75 + flash * 1.7;
+    sun.color.setHex(flash > 0.25 ? 0xe8f0ff : 0x9ab0ff);
+    // The storm leaves the ground wet: the track shines in the farmyard and
+    // dries out as the run moves indoors. (The ground itself is Lambert now —
+    // a Phong ground map cost ~15 FPS in SwiftShader — so only the dirt path,
+    // still Phong, takes the shininess; the ground's wet look comes from its
+    // texture's dark mud patches + the fire light.)
+    const wet = state.stage === 'farmyard' ? 1 : state.stage === 'barn' ? 0.45 : 0.15;
+    pathMat.shininess = 8 + wet * 47;
+    // The barn flames lick, and the dawn glow behind the forest gate grows as
+    // the turkey closes in — the finish line is the sunrise.
+    for (const f of barnFlames) {
+      f.scale.y = 1 + Math.sin(t * 9 + f.userData.phase) * 0.22;
+      f.scale.x = 1 + Math.sin(t * 7 + f.userData.phase * 2) * 0.12;
+    }
+    barnDoorGlow.material.opacity = 0.7 + Math.sin(t * 5) * 0.15;
+    dawnGlow.material.opacity = 0.08 + (state.distance / GOAL_DISTANCE) * 0.3;
+
+    // Very-high effects: embers, smoke, rain, lightning, fire lights.
+    effects.update(dt, t, turkeyZ, state.stage);
+
+    // Realistic grass: wind sway + recycling around the camera.
+    grass.update(dt, t, turkeyZ, scene.fog.color);
+
+    // World-lock the ground/path textures: the planes follow the turkey, so
+    // without this the texture would slide along with the camera.
+    const wrap1 = (v) => ((v % 1) + 1) % 1;
+    groundTex.offset.y = wrap1((turkeyZ - 550) / (600 / 45));
+    pathTex.offset.y = wrap1((turkeyZ - 550) / (600 / 60));
 
     // Chase camera: close behind and above, swaying with the run, shaking on a
     // trip. Close enough that the turkey fills the frame — and the farmer, when
@@ -622,12 +898,26 @@ export function createWorld(scene, random) {
 
   // Idle attract mode for the title screen: the turkey stands in the farmyard
   // while leaves fall and the world breathes. No running, no farmer, no danger.
+  // A timed lightning strike (set by stageTitleScene) flashes the cover frame.
   function stepAttract(dt) {
     state.time += dt;
+    if (state.titleStrikeAt && state.time >= state.titleStrikeAt) {
+      state.titleStrikeAt = 0;
+      effects.strike(-state.distance);
+    }
     updateVisuals(dt);
   }
 
+  // The cover scene: reset, then time one lightning strike to flash just as
+  // the screenshot is taken (the attract run is 5 s; the strike lands at 4.8 s,
+  // so the bolt and the flash are still bright in the frame). The burning barn
+  // and haystack beside the start line do the rest.
+  function stageTitleScene() {
+    reset();
+    state.titleStrikeAt = 4.8;
+  }
+
   return {
-    state, camera, reset, teleport, step, stepAttract, updateVisuals,
+    state, camera, reset, teleport, step, stepAttract, updateVisuals, stageTitleScene,
   };
 }

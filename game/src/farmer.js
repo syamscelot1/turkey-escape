@@ -2,6 +2,9 @@
 // blue overalls, big boots — and a very determined expression. He runs behind the
 // turkey, pauses to search (scratching his head), then sprints. A floating "?"
 // appears over his head while he searches.
+// v2 (Night of Fire): he carries a storm lantern. Its warm spotlight sweeps
+// the track ahead of him and its visible light shaft is the chase's second
+// light source — in the dark, the beam is how you know he is coming.
 import * as THREE from 'three';
 
 function mat(color) {
@@ -76,7 +79,41 @@ export function buildFarmer() {
   shadow.position.y = 0.02;
   group.add(shadow);
 
-  return { group, legL, legR, armL, armR, head, shadow };
+  // The storm lantern, in his right hand: a little cage with a hot core, a
+  // real spotlight aimed down the track, and a visible shaft of warm light
+  // (a translucent additive cone) so the beam reads even in a still frame.
+  const lantern = new THREE.Group();
+  lantern.position.set(0.55, 0.85, 0.15);
+  const cage = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.22), mat(0x2a2a2a));
+  lantern.add(cage);
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.1, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffc46a }),
+  );
+  lantern.add(core);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 6, 12, Math.PI), mat(0x2a2a2a));
+  handle.position.y = 0.2;
+  lantern.add(handle);
+  group.add(lantern);
+  const spot = new THREE.SpotLight(0xffc46a, 60, 30, 0.42, 0.55, 1.4);
+  spot.position.set(0.55, 0.85, 0.15);
+  const spotTarget = new THREE.Object3D();
+  spotTarget.position.set(0, 0.4, -12);
+  group.add(spotTarget);
+  spot.target = spotTarget;
+  group.add(spot);
+  const shaft = new THREE.Mesh(
+    new THREE.ConeGeometry(1.9, 12, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xffc46a, transparent: true, opacity: 0.035,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
+    }),
+  );
+  shaft.rotation.x = Math.PI / 2 - 0.12; // apex at the lantern, widening forward
+  shaft.position.set(0.55, 0.7, -6);
+  group.add(shaft);
+
+  return { group, legL, legR, armL, armR, head, shadow, lantern, spot, shaft, core };
 }
 
 // Per-frame farmer pose: `mode` is 'chase' | 'search' | 'sprint', `t` world time.
@@ -89,4 +126,14 @@ export function animateFarmer(parts, t, mode, speed) {
   parts.armR.rotation.x = mode === 'search' ? 0.2 : swing * 0.9;
   parts.group.position.y = Math.abs(Math.sin(t * 11)) * 0.12 * run;
   parts.head.rotation.y = mode === 'search' ? Math.sin(t * 3) * 0.9 : Math.sin(t * 1.4) * 0.15;
+  // The lantern swings with the run, sweeps side to side while he searches,
+  // and burns brightest when he sprints — the beam is the warning.
+  const sweep = mode === 'search' ? Math.sin(t * 2.2) * 0.7 : Math.sin(t * 1.4) * 0.12;
+  parts.lantern.rotation.z = -swing * 0.4;
+  parts.lantern.rotation.y = sweep;
+  parts.spot.intensity = mode === 'sprint' ? 90 : mode === 'search' ? 45 : 60;
+  parts.shaft.material.opacity = mode === 'sprint' ? 0.05 : mode === 'search' ? 0.025 : 0.035;
+  parts.shaft.rotation.y = sweep;
+  const flick = 0.9 + Math.sin(t * 11 + 1) * 0.1;
+  parts.core.scale.setScalar(flick);
 }

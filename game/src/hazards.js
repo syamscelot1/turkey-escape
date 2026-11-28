@@ -3,6 +3,10 @@
 // crate (jumpable), oven (Kitchen: tall, glowing, costs a life), pendulum knife
 // (Kitchen: swings across the track), falling knife (drops when you get close),
 // corn (+10), golden corn (+50, shoves the farmer back), feather (shield, 1 hit).
+// v2 (Night of Fire) adds: firewall (Barn: a wall of flame, tall — dodge the
+// lane), emberlow (Barn: a low strip of flame in the free lane — jump it, like
+// hay), debris (Barn: a burning chunk that drops, telegraphed exactly like the
+// falling knife, so the same fair rules apply).
 import * as THREE from 'three';
 
 export const KIND_HAY = 'hay';
@@ -12,6 +16,9 @@ export const KIND_CRATE = 'crate';
 export const KIND_OVEN = 'oven';
 export const KIND_PENDULUM = 'pendulum';
 export const KIND_FALLING = 'falling';
+export const KIND_FIREWALL = 'firewall';
+export const KIND_EMBERLOW = 'emberlow';
+export const KIND_DEBRIS = 'debris';
 export const KIND_CORN = 'corn';
 export const KIND_GOLD_CORN = 'goldcorn';
 export const KIND_FEATHER = 'feather';
@@ -22,9 +29,16 @@ export const HITBOX = {
   [KIND_FENCE]: { half: 0.9, height: 1.1 },
   [KIND_PUMPKIN]: { half: 0.7, height: 0.7 },
   [KIND_CRATE]: { half: 0.8, height: 1.0 },
-  [KIND_OVEN]: { half: 1.1, height: 2.2 },
+  [KIND_OVEN]: { half: 0.9, height: 2.2 }, // body is 2.0 wide: the collision is
+  // a touch smaller than the visual, so a graze at the lane midpoint (1.5 m)
+  // does not cost a life — the old 1.1 (+0.45 turkey radius = 1.55 m) made
+  // the midpoint itself lethal and every mid-switch crossing a coin flip
   [KIND_PENDULUM]: { half: 0.9, height: 1.6 },
   [KIND_FALLING]: { half: 0.7, height: 2.4 },
+  [KIND_FIREWALL]: { half: 0.9, height: 2.6 }, // too tall to jump: dodge the lane
+  // (same midpoint reasoning as the oven: 0.9 + 0.45 = 1.35 m < 1.5 m)
+  [KIND_EMBERLOW]: { half: 0.9, height: 0.9 }, // low flame strip: jump it
+  [KIND_DEBRIS]: { half: 0.7, height: 2.4 },
 };
 
 function mat(color) {
@@ -162,6 +176,76 @@ function buildFalling() {
   return { group: g, blade, handle, marker };
 }
 
+// A wall of flame, one lane wide: three licking flame cones over a charred
+// base, with an additive glow cone behind them so the fire reads at a glance,
+// even shrunk to a screenshot cell. Too tall to jump — dodge the lane.
+function buildFirewall() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 1.0), mat(0x1c1210));
+  base.position.y = 0.25;
+  g.add(base);
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+  const flameMat2 = new THREE.MeshBasicMaterial({ color: 0xffc93c });
+  const flames = [];
+  for (let i = 0; i < 3; i++) {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.4, 8), i === 1 ? flameMat2 : flameMat);
+    f.position.set((i - 1) * 0.65, 1.5, 0);
+    g.add(f);
+    flames.push(f);
+  }
+  const glow = new THREE.Mesh(
+    new THREE.ConeGeometry(1.4, 3.2, 10, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xff5a00, transparent: true, opacity: 0.18, side: THREE.DoubleSide }),
+  );
+  glow.position.set(0, 1.6, -0.4);
+  g.add(glow);
+  return { group: g, flames, glow };
+}
+
+// A low strip of flame across one lane: five small cones, 0.9 m tall — the
+// free lane's toll in a fire-wall row. Jump it exactly like a hay bale.
+function buildEmberLow() {
+  const g = new THREE.Group();
+  const flames = [];
+  for (let i = 0; i < 5; i++) {
+    const f = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 0.9, 7),
+      new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffc93c : 0xff7a1a }),
+    );
+    f.position.set((i - 2) * 0.42, 0.45, 0);
+    g.add(f);
+    flames.push(f);
+  }
+  const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 0.6), mat(0x1c1210));
+  base.position.y = 0.09;
+  g.add(base);
+  return { group: g, flames };
+}
+
+// A burning chunk of the barn, dropped from above: a charred beam with glowing
+// orange cracks, a red telegraph circle on the ground, and the same drop rules
+// as the falling knife — it only falls when the turkey is in its lane.
+function buildDebris() {
+  const g = new THREE.Group();
+  const chunk = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.5), mat(0x241610));
+  chunk.position.y = 5.5;
+  g.add(chunk);
+  const crack = new THREE.Mesh(
+    new THREE.BoxGeometry(0.72, 0.18, 0.52),
+    new THREE.MeshBasicMaterial({ color: 0xff6a1a }),
+  );
+  crack.position.y = 5.5;
+  g.add(crack);
+  const marker = new THREE.Mesh(
+    new THREE.CircleGeometry(0.7, 16),
+    new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: 0.35 }),
+  );
+  marker.rotation.x = -Math.PI / 2;
+  marker.position.y = 0.03;
+  g.add(marker);
+  return { group: g, blade: chunk, handle: crack, marker };
+}
+
 function buildCorn(golden) {
   const g = new THREE.Group();
   const cob = new THREE.Mesh(
@@ -199,6 +283,9 @@ export function buildHazard(kind, x, z, random) {
   if (kind === KIND_OVEN) built = buildOven();
   else if (kind === KIND_PENDULUM) built = buildPendulum();
   else if (kind === KIND_FALLING) built = buildFalling();
+  else if (kind === KIND_FIREWALL) built = buildFirewall();
+  else if (kind === KIND_EMBERLOW) built = buildEmberLow();
+  else if (kind === KIND_DEBRIS) built = buildDebris();
   else if (kind === KIND_CORN) built = { group: buildCorn(false) };
   else if (kind === KIND_GOLD_CORN) built = { group: buildCorn(true) };
   else if (kind === KIND_FEATHER) built = { group: buildFeather() };
@@ -220,10 +307,11 @@ export function animateHazard(entity, t, dt, turkeyZ, turkeyX) {
     // The blade swings along the track (in z), staying in its own lane — so
     // dodging sideways is always a fair answer to it.
     entity.pivot.rotation.x = Math.sin(t * entity.swingSpeed + entity.phase) * 0.85;
-  } else if (entity.kind === KIND_FALLING) {
-    // The knife drops only when the turkey is actually in its lane — crossing
-    // the lane mid-switch is never punished for a knife aimed elsewhere.
-    const dist = turkeyZ - entity.z; // > 0 while the knife is still ahead
+  } else if (entity.kind === KIND_FALLING || entity.kind === KIND_DEBRIS) {
+    // The knife — and the burning chunk — drop only when the turkey is
+    // actually in their lane: crossing the lane mid-switch is never punished
+    // for a hazard aimed elsewhere.
+    const dist = turkeyZ - entity.z; // > 0 while the hazard is still ahead
     if (entity.state === 'idle' && dist < 10 && dist > 0 && Math.abs(turkeyX - entity.x) < 1.6) {
       entity.state = 'dropping';
       entity.timer = 0;
@@ -243,6 +331,15 @@ export function animateHazard(entity, t, dt, turkeyZ, turkeyX) {
       entity.marker.material.opacity = 0.1;
       if (entity.timer > 1.4) entity.state = 'done';
     }
+  } else if (entity.kind === KIND_FIREWALL || entity.kind === KIND_EMBERLOW) {
+    // Flames lick: each cone breathes at its own phase so the wall never
+    // looks frozen in a screenshot.
+    for (let i = 0; i < entity.flames.length; i++) {
+      const f = entity.flames[i];
+      const s = 1 + Math.sin(t * 9 + entity.phase + i * 1.7) * 0.18;
+      f.scale.set(1, s, 1);
+    }
+    if (entity.glow) entity.glow.material.opacity = 0.14 + Math.sin(t * 6 + entity.phase) * 0.06;
   } else if (entity.kind === KIND_CORN || entity.kind === KIND_GOLD_CORN || entity.kind === KIND_FEATHER) {
     g.position.y = Math.sin(t * 3 + entity.phase) * 0.12;
     g.rotation.y = t * 1.5 + entity.phase;

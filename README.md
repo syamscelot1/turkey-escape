@@ -1,13 +1,15 @@
-# 🦃 TURKEY RUN — The Great Thanksgiving Escape
+# 🦃 TURKEY RUN — Night of Fire
 
 [![Bounty](https://make.fun/badge/turkey-run-game-01.svg)](https://make.fun/bounty/turkey-run-game-01)
 [![Rank](https://make.fun/badge/turkey-run-game-01/syamscelot1/turkey-escape/rank.svg)](https://make.fun/bounty/turkey-run-game-01)
 [![Reward](https://make.fun/badge/turkey-run-game-01/syamscelot1/turkey-escape/reward.svg)](https://make.fun/bounty/turkey-run-game-01)
 
-You are **Giblet**, the turkey. Tonight you are the main course. Run **1500 m** from
-the farmyard, through the barn at dusk and into the kitchen at night — dodge the
-carving knives, leap the ovens, grab the corn — and do **NOT** get caught by
-**Farmer Hodge**, who chases, searches, and sprints after you.
+You are **Giblet**, the turkey. Tonight you are the main course — and the barn is
+**on fire**. Run **1500 m** through the storm, the burning barn and the kitchen at
+night, and reach the forest gate **before dawn breaks at 06:00** — dodge the fire
+walls, leap the low ember strips, dodge the carving knives and the falling burning
+debris, leap the ovens, grab the corn — and do **NOT** get caught by **Farmer Hodge**,
+who chases with his lantern, searches, and sprints after you.
 
 ## How to play
 
@@ -21,8 +23,8 @@ carving knives, leap the ovens, grab the corn — and do **NOT** get caught by
 | R | Restart |
 
 - 🌽 Corn **+10**, 🌽 golden corn **+50** and shoves the farmer back, 🪶 feather = shield (one free hit).
-- Tripping on hay, fences, pumpkins or crates lets the farmer gain on you. Knives and ovens cost a life — you have 3 hearts.
-- If Farmer Hodge's gap reaches 0, you are **CAUGHT**. Reach the forest gate at 1500 m and you are **ESCAPED**.
+- Tripping on hay, fences, pumpkins or crates lets the farmer gain on you. Knives, ovens and fire walls cost a life — you have 3 hearts.
+- If Farmer Hodge's gap reaches 0, you are **CAUGHT**. If dawn breaks at 06:00 before you reach the gate, you are **DINNER**. Reach the forest gate at 1500 m and you are **ESCAPED**.
 
 ## Run it
 

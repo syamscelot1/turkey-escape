@@ -2,6 +2,8 @@
 // knife whooshes, oven steam and a win/lose jingle, plus a quiet banjo-ish pluck loop.
 // Nothing starts until the first user gesture (browsers demand it); every call is safe
 // before that, so the ?shot= screenshot scenes stay silent and never throw.
+// v2 (Night of Fire): thunder for the lightning, fire crackle for the burning
+// barn, and a darker minor-key loop — the night is not cheerful any more.
 export function createAudio() {
   let ctx = null;
   let master = null;
@@ -61,8 +63,8 @@ export function createAudio() {
     src.start(t0);
   }
 
-  // A cheerful country pluck loop (C major pentatonic): quiet, so it never fights the SFX.
-  const MELODY = [523, 659, 784, 659, 880, 784, 659, 587, 523, 587, 659, 784];
+  // A tense minor pluck loop (A minor pentatonic): quiet, so it never fights the SFX.
+  const MELODY = [440, 523, 587, 523, 659, 587, 523, 440, 392, 440, 523, 659];
   function startMusic() {
     if (!ctx || musicTimer) return;
     musicTimer = window.setInterval(() => {
@@ -105,6 +107,40 @@ export function createAudio() {
     steam() {
       if (!ctx) return;
       noise(0.7, 0.14, 2600);
+    },
+    thunder() {
+      // Low rolling rumble: brown-ish noise through a lowpass, two swells.
+      if (!ctx) return;
+      const t0 = ctx.currentTime;
+      const len = Math.floor(ctx.sampleRate * 1.6);
+      const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.02 * white) / 1.02; // leaky integrator = brown noise
+        data[i] = last * 3.5 * (1 - i / len);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 120;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.5, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 1.6);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(master);
+      src.start(t0);
+    },
+    crackle() {
+      // Fire crackle: a burst of short high pops, like burning timber.
+      if (!ctx) return;
+      const pops = 3 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < pops; i++) {
+        noise(0.03 + Math.random() * 0.05, 0.05 + Math.random() * 0.07, 2400 + Math.random() * 2400, Math.random() * 0.35);
+      }
     },
     pickup() {
       if (!ctx) return;

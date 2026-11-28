@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import { BEST_KEY, GOAL_DISTANCE, STEP } from './config.js';
 import { createRandom } from './random.js';
 import {
-  EVENT_CAUGHT, EVENT_ESCAPED, EVENT_GOLD, EVENT_HIT, EVENT_PICKUP, EVENT_SHIELD,
-  EVENT_SPOTTED, EVENT_TRIP, createWorld,
+  EVENT_CAUGHT, EVENT_DAWN, EVENT_ESCAPED, EVENT_GOLD, EVENT_HIT, EVENT_LIGHTNING,
+  EVENT_PICKUP, EVENT_SHIELD, EVENT_SPOTTED, EVENT_TRIP, createWorld,
 } from './world.js';
 import {
   ACTION_CONFIRM, ACTION_DASH, ACTION_JUMP, ACTION_PAUSE, ACTION_RESTART, createInput,
@@ -69,7 +69,7 @@ function runShot(name) {
   hud.showPlay();
   if (sceneShot.screen === 'title') hud.showTitle(sceneShot.best);
   if (sceneShot.screen === 'escaped' || sceneShot.screen === 'caught') {
-    hud.showEnd(sceneShot.screen === 'escaped', world.state.score, Math.max(sceneShot.best, world.state.score), world.state.distance);
+    hud.showEnd(sceneShot.screen === 'escaped', world.state.score, Math.max(sceneShot.best, world.state.score), world.state.distance, world.state.overReason);
   }
   hud.update(world.state);
   let painted = 0;
@@ -100,7 +100,7 @@ function runGame() {
     screen = 'play';
     hud.showPlay();
     audio.gobble();
-    announce(`Playing. Run ${GOAL_DISTANCE} metres. 3 lives.`);
+    announce(`Playing. Run ${GOAL_DISTANCE} metres before dawn — 06:00. 3 lives.`);
   }
 
   function endGame(escaped) {
@@ -109,7 +109,7 @@ function runGame() {
       best = world.state.score;
       saveBest(best);
     }
-    hud.showEnd(escaped, world.state.score, best, world.state.distance);
+    hud.showEnd(escaped, world.state.score, best, world.state.distance, world.state.overReason);
     if (escaped) audio.win();
     else audio.lose();
     announce(escaped ? `Escaped! Score ${world.state.score}.` : `Caught! Score ${world.state.score}.`);
@@ -152,6 +152,13 @@ function runGame() {
       audio.step();
       stepSoundAt = now;
     }
+    // Fire crackle near the burning barn (and in the kitchen, where the ovens
+    // roar): a quiet burst every couple of seconds, never a loop.
+    if ((world.state.stage === 'barn' || world.state.stage === 'kitchen') && Math.random() < 0.012) {
+      audio.crackle();
+    }
+    if (events & EVENT_LIGHTNING) audio.thunder();
+    if (events & EVENT_DAWN) announce('Dawn broke — the table is set…');
     if (events & EVENT_PICKUP) audio.pickup();
     if (events & EVENT_GOLD) audio.golden();
     if (events & EVENT_SHIELD) audio.pickup();
@@ -229,7 +236,10 @@ window.__debug = () => ({
   lives: world.state.lives,
   farmerGap: Number(world.state.farmerGap.toFixed(1)),
   over: world.state.over,
+  overReason: world.state.overReason,
   stage: world.state.stage,
+  dawnLeft: Number(world.state.dawnLeft.toFixed(1)),
   hits: world.state.hits,
+  hitLog: world.state.hitLog,
   entities: world.state.entities.length,
 });

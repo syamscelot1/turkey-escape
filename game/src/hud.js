@@ -1,7 +1,11 @@
 // The DOM HUD: score, distance, stage, speed, hearts, the farmer-distance bar,
 // comic toast messages, and the top-down minimap (turkey, farmer, next hazards,
 // the forest gate). Screens (title / end / pause) are shown and hidden here too.
-import { FARMER_MAX_GAP, GOAL_DISTANCE, STAGE_BARN_AT, STAGE_KITCHEN_AT } from './config.js';
+// v2 (Night of Fire): a dawn countdown — the clock to 06:00, the run's deadline.
+import {
+  DAWN_END_MINUTES, DAWN_SECONDS, DAWN_START_MINUTES, FARMER_MAX_GAP, GOAL_DISTANCE,
+  STAGE_BARN_AT, STAGE_KITCHEN_AT,
+} from './config.js';
 import { STAGE_NAMES } from './world.js';
 
 export function createHud() {
@@ -12,6 +16,7 @@ export function createHud() {
   const stageEl = $('stage');
   const speedEl = $('speed');
   const livesEl = $('lives');
+  const dawnEl = $('dawn');
   const farmerFill = $('farmerfill');
   const farmerNote = $('farmernote');
   const toastEl = $('toast');
@@ -50,19 +55,32 @@ export function createHud() {
     pauseEl.classList.add('hidden');
   }
 
-  function showEnd(escaped, score, best, distance) {
+  function showEnd(escaped, score, best, distance, reason) {
     hud.classList.remove('on');
     pauseEl.classList.add('hidden');
     titleEl.classList.add('hidden');
     endEl.classList.remove('hidden');
     if (escaped) {
       endTitle.textContent = '🎉 ESCAPED!';
-      endText.textContent = `Giblet slipped through the forest gate at ${Math.floor(distance)} m — Thanksgiving is saved! Farmer Hodge is still searching the barn.`;
+      endText.textContent = `Dawn breaks over the forest gate — Giblet slipped through at ${Math.floor(distance)} m, out of the fire and into the morning! Farmer Hodge is still searching the burning barn.`;
+    } else if (reason === 'dawn') {
+      endTitle.textContent = '🌅 DAWN BROKE…';
+      endText.textContent = 'The sun came up before the gate did — and the table is already set. Outrun the night next time!';
     } else {
       endTitle.textContent = '😱 CAUGHT!';
       endText.textContent = 'Farmer Hodge got you… tonight you are the main course. Gobble one last time, then run again!';
     }
     endScore.textContent = `Score ${score} · Best ${best} · Distance ${Math.floor(distance)} m / ${GOAL_DISTANCE} m`;
+  }
+
+  // The dawn clock: 03:30 at the start line, 06:00 at the deadline. The game
+  // clock runs 150 game-minutes over DAWN_SECONDS of real play.
+  function dawnClock(dawnLeft) {
+    const used = Math.max(0, DAWN_SECONDS - dawnLeft);
+    const minutes = DAWN_START_MINUTES + (used / DAWN_SECONDS) * (DAWN_END_MINUTES - DAWN_START_MINUTES);
+    const hh = Math.floor(minutes / 60);
+    const mm = Math.floor(minutes % 60);
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   }
 
   function update(state) {
@@ -71,6 +89,10 @@ export function createHud() {
     stageEl.textContent = STAGE_NAMES[state.stage] ?? state.stage;
     speedEl.textContent = `${Math.round(state.speed * 3.6)} km/h`;
     livesEl.textContent = '♥'.repeat(Math.max(0, state.lives)) + '♡'.repeat(Math.max(0, 3 - state.lives));
+    if (dawnEl) {
+      dawnEl.textContent = `🌅 ${dawnClock(state.dawnLeft)} / 06:00`;
+      dawnEl.classList.toggle('urgent', state.dawnLeft < 30);
+    }
     const gapRatio = Math.max(0, Math.min(1, state.farmerGap / FARMER_MAX_GAP));
     farmerFill.style.width = `${Math.round(gapRatio * 100)}%`;
     farmerNote.textContent = state.farmerMode === 'search'

@@ -3,11 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TURKEY RUN — The Great Thanksgiving Escape</title>
+<title>TURKEY RUN — Night of Fire</title>
 <style>
-  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #2b1608;
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0a0d1a;
     font-family: "Trebuchet MS", Verdana, sans-serif; color: #fff; }
-  #game { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #game { display: block; width: 100vw; height: 100vh; touch-action: none;
+    /* Warm-cold grade: fire orange pops, night blue stays deep. */
+    filter: saturate(1.18) contrast(1.06) brightness(1.02); }
+  /* Cinematic vignette over the 3D scene, under the HUD and panels: darkened
+     corners + a faint warm glow low in the frame, like firelight from below. */
+  #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 3;
+    background:
+      radial-gradient(ellipse 120% 90% at 50% 45%, transparent 55%, rgba(2, 4, 12, 0.55) 100%),
+      linear-gradient(to top, rgba(255, 110, 20, 0.07), transparent 30%); }
   .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
     justify-content: center; text-align: center; pointer-events: none; z-index: 5; }
   .panel { background: rgba(43, 22, 8, 0.82); border: 3px solid #e8a33d; border-radius: 18px;
@@ -38,6 +46,8 @@
   #lives { font-size: 24px; letter-spacing: 2px; color: #ff5b5b; text-shadow: 1px 1px 0 #400; }
   #farmerbar { width: 220px; height: 12px; background: #3a1408; border: 2px solid #e8a33d; border-radius: 7px; overflow: hidden; }
   #farmerfill { height: 100%; width: 60%; background: linear-gradient(90deg, #ff3b30, #ffb63d); transition: width 0.2s; }
+  #dawn { font-size: 20px; font-weight: bold; color: #ffd98a; }
+  #dawn.urgent { color: #ff5b5b; animation: pulse 0.6s infinite; }
   #toast { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); font-size: 26px; font-weight: bold;
     color: #ffe9a8; text-shadow: 2px 2px 0 #5a2400, 0 0 18px rgba(255, 170, 40, 0.7); white-space: nowrap; }
   #minimap { position: absolute; right: 12px; bottom: 12px; border: 2px solid rgba(232,163,61,0.9);
@@ -50,6 +60,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="vignette"></div>
 
 <div id="hud">
   <div class="hud-top">
@@ -57,7 +68,8 @@
       &nbsp; <span id="lives">♥♥♥</span><br>
       <span class="label">DISTANCE</span> <span id="dist">0 m / 1500 m</span><br>
       <span class="label">STAGE</span> <span id="stage">FARMYARD</span> &nbsp;·&nbsp;
-      <span class="label">SPEED</span> <span id="speed">0 km/h</span></div>
+      <span class="label">SPEED</span> <span id="speed">0 km/h</span><br>
+      <span id="dawn">🌅 03:30 / 06:00</span></div>
     <div class="hud-box"><span class="label">FARMER HODGE — DISTANCE</span><br>
       <div id="farmerbar"><div id="farmerfill"></div></div>
       <span id="farmernote">He is right behind you!</span></div>
@@ -70,13 +82,15 @@
 <div id="title" class="overlay">
   <div class="panel">
     <h1><span class="turkey">🦃</span> TURKEY RUN</h1>
-    <h2>The Great Thanksgiving Escape</h2>
-    <p class="sub">You are <b>Giblet</b>, the turkey. Tonight you are the main course.<br>
-      Run 1500 m from the farmyard, through the barn and the kitchen,<br>
-      dodge the carving knives, leap the ovens — and do <b>NOT</b> get caught by Farmer Hodge!</p>
+    <h2>Night of Fire</h2>
+    <p class="sub">You are <b>Giblet</b>, the turkey. Tonight you are the main course —<br>
+      and the barn is <b>on fire</b>. Run 1500 m through the storm, the burning barn<br>
+      and the kitchen, dodge the fire walls and the carving knives — and reach the<br>
+      forest gate <b>before dawn breaks at 06:00</b>. Farmer Hodge is right behind you, lantern in hand.</p>
     <p class="controls"><b>A / D</b> or <b>← / →</b> dodge &nbsp;·&nbsp; <b>SPACE</b> jump &nbsp;·&nbsp; <b>SHIFT</b> dash<br>
       <b>Mouse</b> steers, <b>click</b> jumps &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>R</b> restart<br>
-      🌽 corn +10 · 🌽 golden corn +50 &amp; farmer backs off · 🪶 feather = shield</p>
+      🌽 corn +10 · 🌽 golden corn +50 &amp; farmer backs off · 🪶 feather = shield<br>
+      🔥 fire walls block the lane — jump the low ember strip instead</p>
     <p class="best" id="bestline">Best score: 0</p>
     <p class="cta">Press ENTER or click to play — GOBBLE!</p>
     <button id="playbtn" type="button">▶ PLAY</button>
